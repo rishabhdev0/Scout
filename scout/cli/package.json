@@ -1,0 +1,42 @@
+{
+  "name": "@scout/local-search",
+  "version": "0.1.0",
+  "description": "Local-first natural language file search CLI.",
+  "type": "module",
+  "bin": {
+    "scout": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc -p tsconfig.json && node scripts/copy-core.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "global:link": "npm run build && npm link",
+    "global:unlink": "npm unlink -g @scout/local-search"
+  },
+  "keywords": [
+    "cli",
+    "search",
+    "files",
+    "local-first"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "ora": "^8.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
