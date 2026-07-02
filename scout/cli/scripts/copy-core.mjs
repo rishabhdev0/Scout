@@ -10,6 +10,7 @@ const targetCore = path.resolve(cliDir, "dist/core");
 const included = [
   "config.py",
   "explorer.py",
+  "history.py",
   "indexer.py",
   "requirements.txt",
   "search.py",

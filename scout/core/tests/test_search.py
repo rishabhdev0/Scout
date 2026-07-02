@@ -5,7 +5,9 @@ from unittest.mock import patch
 
 from indexer import index_path
 from explorer import clean_index, index_stats, preview_file, recent_files, workspace_suggestions
+from history import clear_history, search_history
 from search import normalize_extension, query_intent, query_terms, search_files
+from explorer import security_audit
 from user_config import configured_folders, load_config, set_folders
 
 
@@ -51,6 +53,38 @@ class SearchTests(unittest.TestCase):
                 self.assertEqual(stats["skipped_private"], 1)
                 result = search_files("env files", limit=5)
                 self.assertEqual(result["results"][0]["name"], ".env.example")
+                audit = security_audit(root)
+                self.assertTrue(audit["safe"])
+                self.assertEqual(audit["indexed_private_count"], 0)
+
+    def test_scoutignore_skips_matching_files(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as root:
+            target = Path(root)
+            (target / ".scoutignore").write_text("ignored.txt\nignored_dir\n", encoding="utf-8")
+            (target / "keep.txt").write_text("visible content", encoding="utf-8")
+            (target / "ignored.txt").write_text("hidden content", encoding="utf-8")
+            (target / "ignored_dir").mkdir()
+            (target / "ignored_dir" / "nested.txt").write_text("nested hidden", encoding="utf-8")
+            db = Path(home) / "scout.db"
+            with patch.dict("os.environ", {"SCOUT_DB_PATH": str(db)}):
+                stats = index_path(root)
+                self.assertEqual(stats["indexed"], 2)
+                self.assertEqual(stats["skipped_ignored"], 1)
+                result = search_files("hidden", limit=5)
+                self.assertEqual(result["count"], 0)
+
+    def test_search_history_records_queries(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as root:
+            target = Path(root)
+            (target / "history_note.md").write_text("search history target", encoding="utf-8")
+            db = Path(home) / "scout.db"
+            with patch.dict("os.environ", {"SCOUT_DB_PATH": str(db)}):
+                index_path(root)
+                search_files("history target", limit=5)
+                history = search_history(limit=5)
+                self.assertEqual(history["results"][0]["query"], "history target")
+                cleared = clear_history()
+                self.assertEqual(cleared["removed"], 1)
 
     def test_explorer_features(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as root:

@@ -32,6 +32,8 @@ Scout is useful because it combines:
 - terminal workflow
 - safe local storage
 - private-file skipping
+- `.scoutignore` project controls
+- local search history
 - VS Code opening
 
 ## GitHub Description

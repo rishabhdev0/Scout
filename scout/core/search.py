@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from config import DEFAULT_LIMIT, IMAGE_EXTENSIONS
+from history import record_search
 from storage import session
 
 
@@ -139,15 +140,28 @@ def fts_query(terms: list[str]) -> str:
     return " OR ".join(f'"{term}"' for term in terms)
 
 
-def score_row(row, terms: list[str]) -> float:
+def score_details(row, terms: list[str]) -> dict:
     haystack = f"{row['name']} {row['parent']} {row['extension']} {row['snippet']}".lower()
     hits = sum(1 for term in terms if term in haystack)
     name_hits = sum(1 for term in terms if term in row["name"].lower())
     path_hits = sum(1 for term in terms if term in row["parent"].lower())
+    content_hits = sum(1 for term in terms if term in row["snippet"].lower())
     freshness = max(0.0, 1.0 - ((time.time() - row["modified_at"]) / (86400 * 365)))
     lexical = 0.25 if not terms else hits / len(terms)
-    score = (lexical * 0.62) + (name_hits * 0.16) + (path_hits * 0.08) + (freshness * 0.14)
-    return round(min(score, 1.0), 4)
+    size_signal = min(row["size"] / (1024 * 1024), 1.0) * 0.04
+    score = (lexical * 0.48) + (name_hits * 0.22) + (content_hits * 0.10) + (path_hits * 0.08) + (freshness * 0.08) + size_signal
+    return {
+        "score": round(min(score, 1.0), 4),
+        "filename": name_hits,
+        "path": path_hits,
+        "content": content_hits,
+        "freshness": round(freshness, 4),
+        "size_signal": round(size_signal, 4),
+    }
+
+
+def score_row(row, terms: list[str]) -> float:
+    return score_details(row, terms)["score"]
 
 
 def matched_terms(row, terms: list[str]) -> list[str]:
@@ -251,6 +265,7 @@ def search_files(query: str, limit: int = DEFAULT_LIMIT, extension: str | None =
                 "size": row["size"],
                 "modified_at": row["modified_at"],
                 "score": score_row(row, terms),
+                "score_details": score_details(row, terms),
                 "matched_terms": matched_terms(row, terms),
                 "reason": match_reason(row, terms),
                 "snippet": row["snippet"][:240],
@@ -259,7 +274,7 @@ def search_files(query: str, limit: int = DEFAULT_LIMIT, extension: str | None =
         )
 
     results.sort(key=lambda item: item["score"], reverse=True)
-    return {
+    payload = {
         "query": query,
         "count": len(results[:limit]),
         "results": results[:limit],
@@ -271,3 +286,5 @@ def search_files(query: str, limit: int = DEFAULT_LIMIT, extension: str | None =
             "min_size": intent["min_size"],
         },
     }
+    record_search(query, payload["count"])
+    return payload

@@ -5,8 +5,10 @@ import time
 from pathlib import Path
 
 from config import MAX_TEXT_BYTES
+from indexer import is_private_file
 from search import normalize_extension
 from storage import session
+from user_config import configured_folders
 
 
 def format_reason(row, terms: list[str]) -> str:
@@ -174,3 +176,43 @@ def workspace_suggestions() -> dict:
     suggestions.extend([f"{extension} files" for extension in extensions[:6]])
     suggestions.extend(["files edited this week", "largest files", "recent markdown notes"])
     return {"suggestions": suggestions[:12], "generated_at": time.time()}
+
+
+def security_audit(path: str | None = None) -> dict:
+    roots = [Path(path).expanduser().resolve()] if path else [Path(folder) for folder in configured_folders()]
+    private_candidates = []
+    for root in roots:
+        if not root.exists() or not root.is_dir():
+            continue
+        for current_root, _, filenames in os.walk(root):
+            for filename in filenames:
+                candidate = Path(current_root) / filename
+                if is_private_file(candidate):
+                    private_candidates.append(str(candidate))
+                    if len(private_candidates) >= 50:
+                        break
+            if len(private_candidates) >= 50:
+                break
+
+    with session() as connection:
+        indexed_private = connection.execute(
+            """
+            SELECT path
+            FROM files
+            WHERE lower(name) IN ('.env', '.env.local', '.env.production', '.env.development', '.env.test')
+               OR lower(name) LIKE '%secret%'
+               OR lower(name) LIKE '%token%'
+               OR lower(name) LIKE '%credential%'
+               OR lower(name) LIKE '%private%'
+               OR lower(extension) IN ('.pem', '.key', '.p12', '.pfx')
+            LIMIT 50
+            """
+        ).fetchall()
+
+    return {
+        "private_candidates_found": len(private_candidates),
+        "private_candidates_sample": private_candidates[:10],
+        "indexed_private_count": len(indexed_private),
+        "indexed_private_sample": [row["path"] for row in indexed_private],
+        "safe": len(indexed_private) == 0,
+    }

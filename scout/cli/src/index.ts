@@ -28,6 +28,7 @@ type IndexResponse = {
   total: number;
   skipped_private: number;
   skipped_large: number;
+  skipped_ignored: number;
   max_file_bytes: number;
   include_private: boolean;
 };
@@ -39,6 +40,13 @@ type SearchResult = {
   size: number;
   modified_at: number;
   score: number;
+  score_details: {
+    filename: number;
+    path: number;
+    content: number;
+    freshness: number;
+    size_signal: number;
+  };
   matched_terms: string[];
   reason: string;
   snippet: string;
@@ -49,7 +57,7 @@ type SearchResponse = {
   query: string;
   count: number;
   results: SearchResult[];
-  filters: { extension?: string; time?: string };
+  filters: { extensions?: string[]; time?: string; sort?: string; kind?: string; min_size?: number };
 };
 
 type DoctorResponse = {
@@ -97,6 +105,19 @@ type CleanResponse = {
 type SuggestResponse = {
   suggestions: string[];
   generated_at: number;
+};
+
+type HistoryResponse = {
+  count: number;
+  results: Array<{ query: string; result_count: number; created_at: number }>;
+};
+
+type SecurityResponse = {
+  private_candidates_found: number;
+  private_candidates_sample: string[];
+  indexed_private_count: number;
+  indexed_private_sample: string[];
+  safe: boolean;
 };
 
 type ConfigResponse = {
@@ -268,6 +289,42 @@ async function indexConfiguredFolders(): Promise<IndexConfiguredResponse> {
   return apiPost<IndexConfiguredResponse>("/index-configured", {});
 }
 
+async function runWatchLoop(options: { interval?: string; once?: boolean; label: string }): Promise<void> {
+  const config = await apiGet<ConfigResponse>("/config");
+  if (config.folders.length === 0) {
+    console.log(chalk.yellow("No folders configured. Run `scout init` first."));
+    return;
+  }
+  const interval = Math.max(5, Number(options.interval) || config.watch_interval_seconds || 20);
+  printConfiguredFolders(config);
+
+  const runPass = async () => {
+    const started = Date.now();
+    const result = await indexConfiguredFolders();
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    console.log(
+      `${new Date().toLocaleTimeString()}  ${chalk.green(`indexed ${result.indexed}`)}  scanned ${result.scanned}  skipped ${result.skipped}  removed ${result.removed}  ${chalk.gray(`${seconds}s`)}`,
+    );
+  };
+
+  await runPass();
+  if (options.once) {
+    return;
+  }
+
+  console.log(chalk.gray(`${options.label} every ${interval}s. Press Ctrl+C to stop.`));
+  const timer = setInterval(() => {
+    runPass().catch((error) => {
+      console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+    });
+  }, interval * 1000);
+  process.on("SIGINT", () => {
+    clearInterval(timer);
+    console.log(chalk.gray(`\nStopped Scout ${options.label.toLowerCase()}.`));
+    process.exit(0);
+  });
+}
+
 program.name("scout").description("Local-first file search from your terminal.").version("0.1.0");
 
 program
@@ -329,39 +386,20 @@ program
   .description("Automatically keep configured folders indexed")
   .action(async (options: { interval?: string; once?: boolean }) => {
     try {
-      const config = await apiGet<ConfigResponse>("/config");
-      if (config.folders.length === 0) {
-        console.log(chalk.yellow("No folders configured. Run `scout init` first."));
-        return;
-      }
-      const interval = Math.max(5, Number(options.interval) || config.watch_interval_seconds || 20);
-      printConfiguredFolders(config);
+      await runWatchLoop({ ...options, label: "Watching" });
+    } catch (error) {
+      console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+      process.exitCode = 1;
+    }
+  });
 
-      const runPass = async () => {
-        const started = Date.now();
-        const result = await indexConfiguredFolders();
-        const seconds = ((Date.now() - started) / 1000).toFixed(1);
-        console.log(
-          `${new Date().toLocaleTimeString()}  ${chalk.green(`indexed ${result.indexed}`)}  scanned ${result.scanned}  skipped ${result.skipped}  removed ${result.removed}  ${chalk.gray(`${seconds}s`)}`,
-        );
-      };
-
-      await runPass();
-      if (options.once) {
-        return;
-      }
-
-      console.log(chalk.gray(`Watching every ${interval}s. Press Ctrl+C to stop.`));
-      const timer = setInterval(() => {
-        runPass().catch((error) => {
-          console.error(chalk.red(error instanceof Error ? error.message : String(error)));
-        });
-      }, interval * 1000);
-      process.on("SIGINT", () => {
-        clearInterval(timer);
-        console.log(chalk.gray("\nStopped Scout watch."));
-        process.exit(0);
-      });
+program
+  .command("daemon")
+  .option("-i, --interval <seconds>", "override daemon interval")
+  .description("Run Scout continuously in the foreground")
+  .action(async (options: { interval?: string }) => {
+    try {
+      await runWatchLoop({ ...options, label: "Daemon running" });
     } catch (error) {
       console.error(chalk.red(error instanceof Error ? error.message : String(error)));
       process.exitCode = 1;
@@ -386,7 +424,7 @@ program
       console.log(chalk.green(`Indexed ${result.indexed} changed files from ${result.root}`));
       console.log(
         chalk.gray(
-          `Scanned ${result.scanned}, skipped ${result.skipped}, private ${result.skipped_private}, large ${result.skipped_large}, removed ${result.removed}, failed ${result.failed}, total ${result.total}`,
+          `Scanned ${result.scanned}, skipped ${result.skipped}, private ${result.skipped_private}, ignored ${result.skipped_ignored}, large ${result.skipped_large}, removed ${result.removed}, failed ${result.failed}, total ${result.total}`,
         ),
       );
     } catch (error) {
@@ -530,6 +568,63 @@ program
     console.log(`${chalk.green("Skipped private files:")} .env, .env.local, private keys, certificates, token/secret/credential files`);
     console.log(`${chalk.green("Skipped huge files:")} over 10 MB by default`);
     console.log(chalk.gray("Override for one index run: scout index <folder> --include-private --max-size 50"));
+  });
+
+program
+  .command("security")
+  .argument("[path]", "folder to audit; defaults to configured folders")
+  .description("Prove private-looking files are not indexed")
+  .action(async (target?: string) => {
+    try {
+      const result = await apiPost<SecurityResponse>("/security", { path: target });
+      console.log(chalk.bold("Scout security audit"));
+      console.log(`Indexed private files: ${result.safe ? chalk.green("0") : chalk.red(String(result.indexed_private_count))}`);
+      console.log(`Private-looking files found on disk: ${chalk.cyan(result.private_candidates_found.toLocaleString())}`);
+      if (result.private_candidates_sample.length > 0) {
+        console.log(chalk.gray("Sample private-looking files Scout should skip:"));
+        for (const item of result.private_candidates_sample) {
+          console.log(chalk.gray(`- ${item}`));
+        }
+      }
+      if (!result.safe) {
+        console.log(chalk.red("Private-looking files are currently indexed:"));
+        for (const item of result.indexed_private_sample) {
+          console.log(chalk.red(`- ${item}`));
+        }
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("history")
+  .option("-k, --limit <number>", "number of searches", "20")
+  .option("--clear", "clear search history")
+  .description("Show recent Scout searches")
+  .action(async (options: { limit: string; clear?: boolean }) => {
+    try {
+      if (options.clear) {
+        const result = await apiPost<{ removed: number }>("/history/clear", {});
+        console.log(chalk.green(`Cleared ${result.removed} history entries.`));
+        return;
+      }
+      const history = await apiGet<HistoryResponse>(`/history?limit=${Number(options.limit) || 20}`);
+      if (history.results.length === 0) {
+        console.log(chalk.yellow("No search history yet."));
+        return;
+      }
+      for (const [index, item] of history.results.entries()) {
+        console.log(
+          `${chalk.gray(`${index + 1}.`)} ${chalk.cyan(item.query)} ${chalk.gray(`${item.result_count} results  ${formatDate(item.created_at)}`)}`,
+        );
+      }
+    } catch (error) {
+      console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+      process.exitCode = 1;
+    }
   });
 
 program

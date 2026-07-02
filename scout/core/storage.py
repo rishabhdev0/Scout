@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS files (
     snippet TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS search_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    query TEXT NOT NULL,
+    result_count INTEGER NOT NULL,
+    created_at REAL NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
     path UNINDEXED,
     name,

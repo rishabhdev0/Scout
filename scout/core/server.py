@@ -9,7 +9,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from config import DEFAULT_HOST, DEFAULT_PORT, config_path, db_path
-from explorer import clean_index, index_stats, preview_file, recent_files, reset_index, workspace_suggestions
+from explorer import clean_index, index_stats, preview_file, recent_files, reset_index, security_audit, workspace_suggestions
+from history import clear_history, search_history
 from indexer import index_path
 from search import search_files
 from storage import session
@@ -45,6 +46,10 @@ class ConfigRequest(BaseModel):
     folders: list[str] = Field(default_factory=list)
     watch_interval_seconds: int | None = Field(default=None, ge=5, le=3600)
     append: bool = False
+
+
+class SecurityRequest(BaseModel):
+    path: str | None = None
 
 
 @app.get("/health")
@@ -131,6 +136,21 @@ def recent(limit: int = 10, extension: str | None = None) -> dict:
 @app.get("/suggest")
 def suggest() -> dict:
     return workspace_suggestions()
+
+
+@app.get("/history")
+def history(limit: int = 20) -> dict:
+    return search_history(limit)
+
+
+@app.post("/history/clear")
+def history_clear() -> dict:
+    return clear_history()
+
+
+@app.post("/security")
+def security(request: SecurityRequest) -> dict:
+    return security_audit(request.path)
 
 
 @app.post("/preview")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import os
 import time
 from pathlib import Path
@@ -15,6 +16,45 @@ from config import (
     TEXT_EXTENSIONS,
 )
 from storage import session
+
+
+SCOUTIGNORE = ".scoutignore"
+
+
+def load_ignore_patterns(root: Path) -> list[str]:
+    ignore_file = root / SCOUTIGNORE
+    if not ignore_file.exists():
+        return []
+    try:
+        lines = ignore_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    patterns = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        patterns.append(stripped.replace("\\", "/"))
+    return patterns
+
+
+def ignored_by_patterns(path: Path, root: Path, patterns: list[str]) -> bool:
+    if not patterns:
+        return False
+    try:
+        relative = path.relative_to(root).as_posix()
+    except ValueError:
+        relative = path.as_posix()
+    name = path.name
+    for pattern in patterns:
+        normalized = pattern.rstrip("/")
+        if fnmatch.fnmatch(relative, normalized) or fnmatch.fnmatch(name, normalized):
+            return True
+        if "/" not in normalized and any(part == normalized for part in Path(relative).parts):
+            return True
+        if fnmatch.fnmatch(relative, f"{normalized}/**"):
+            return True
+    return False
 
 
 def should_skip(path: Path) -> bool:
@@ -108,13 +148,15 @@ def index_path(target: str, include_private: bool = False, max_file_bytes: int =
     if not root.is_dir():
         raise NotADirectoryError(f"Path is not a directory: {root}")
 
-    scanned = indexed = skipped = failed = skipped_private = skipped_large = 0
+    scanned = indexed = skipped = failed = skipped_private = skipped_large = skipped_ignored = 0
+    ignore_patterns = load_ignore_patterns(root)
     with session() as connection:
         cursor = connection.cursor()
         removed = remove_missing(cursor, root)
         for current_root, dirnames, filenames in os.walk(root):
             current = Path(current_root)
             dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+            dirnames[:] = [name for name in dirnames if not ignored_by_patterns(current / name, root, ignore_patterns)]
             if should_skip(current):
                 skipped += len(filenames)
                 continue
@@ -122,6 +164,10 @@ def index_path(target: str, include_private: bool = False, max_file_bytes: int =
                 scanned += 1
                 path = current / filename
                 if should_skip(path):
+                    skipped += 1
+                    continue
+                if ignored_by_patterns(path, root, ignore_patterns):
+                    skipped_ignored += 1
                     skipped += 1
                     continue
                 try:
@@ -149,6 +195,8 @@ def index_path(target: str, include_private: bool = False, max_file_bytes: int =
         "failed": failed,
         "skipped_private": skipped_private,
         "skipped_large": skipped_large,
+        "skipped_ignored": skipped_ignored,
+        "ignore_patterns": ignore_patterns,
         "max_file_bytes": max_file_bytes,
         "include_private": include_private,
         "removed": removed,

@@ -15,6 +15,7 @@
     "dev": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json && node scripts/copy-core.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
     "start": "node dist/index.js",
     "global:link": "npm run build && npm link",
     "global:unlink": "npm unlink -g @scout/local-search"

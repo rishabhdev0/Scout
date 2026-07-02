@@ -63,8 +63,12 @@ scout "database config" --preview
 - **Preview before opening**: use `--preview` to inspect a result in the terminal.
 - **Open in VS Code**: use `--open` to open the best result in VS Code when the `code` CLI is available.
 - **Watch mode**: `scout watch` keeps configured folders indexed.
+- **Daemon mode**: `scout daemon` keeps indexing in the foreground for long-running sessions.
 - **First-run setup**: `scout init` saves the folders you care about.
+- **Search history**: `scout history` shows recent searches and result counts.
+- **Project ignore files**: `.scoutignore` lets each folder opt out files or directories.
 - **Private by default**: skips `.env`, private keys, certs, token/secret/credential files, `.git`, `node_modules`, and huge files unless you opt in.
+- **Security audit**: `scout security` proves private-looking files are not currently indexed.
 - **Local storage**: stores a SQLite index under your user profile.
 - **Windows friendly**: no Torch, ChromaDB, FAISS, or C++ build tools.
 
@@ -116,14 +120,18 @@ scout init <folders...>    # configure folders without prompts
 scout folders              # show configured folders
 scout watch                # keep configured folders indexed
 scout watch --once         # index configured folders once
+scout daemon               # long-running foreground index daemon
 scout index <folder>       # index a folder manually
 scout <query>              # search
 scout <query> --preview    # preview the best match
 scout <query> --open       # open the best match in VS Code when available
 scout recent               # recently modified indexed files
+scout history              # recent search history
+scout history --clear      # clear search history
 scout stats                # extension, folder, and size analytics
 scout suggest              # generated search ideas
 scout privacy              # show private-file protections
+scout security             # audit indexed secrets
 scout clean                # remove deleted files from index
 scout reset --yes          # delete the local index
 scout status               # show index status
@@ -162,6 +170,32 @@ scout index C:\Users\ASUS\Documents --include-private
 scout index C:\Users\ASUS\Documents --max-size 50
 ```
 
+## .scoutignore
+
+Add a `.scoutignore` file to any indexed folder to skip project-specific paths:
+
+```gitignore
+# .scoutignore
+coverage
+*.sqlite
+private-notes
+exports/*.csv
+```
+
+Scout applies these patterns during indexing, alongside built-in skips like `.git`, `node_modules`, private keys, and large files.
+
+## Search History
+
+Scout records local query history in SQLite so you can review what you searched for:
+
+```powershell
+scout history
+scout history -k 50
+scout history --clear
+```
+
+History never leaves your machine.
+
 ## Architecture
 
 ```text
@@ -173,6 +207,7 @@ scout/
     indexer.py         incremental file indexing
     search.py          query intent parsing and ranking
     storage.py         SQLite + FTS5 persistence
+    history.py         local search history
     user_config.py     saved folders and watch settings
     server.py          FastAPI API
 ```

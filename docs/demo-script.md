@@ -58,7 +58,9 @@ This is the hero moment: a half-remembered query finds a file and previews it.
 scout "React components"
 scout "env files"
 scout "large files"
+scout history
 scout privacy
+scout security
 ```
 
 Close by showing useful intent shortcuts and trust defaults.
@@ -84,4 +86,4 @@ Keep it under 45 seconds:
 2. `scout watch --once`
 3. `scout "database config" --preview`
 4. `scout "React components"`
-5. `scout privacy`
+5. `scout security`
