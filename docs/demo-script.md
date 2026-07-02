@@ -71,12 +71,12 @@ Use this copy in the README, tweet, LinkedIn post, or GitHub description:
 
 > Scout finds the file you half-remember across your dev folders. It is local-first, works from the terminal, skips secrets by default, and opens matches in VS Code.
 
-## What Not To Demo
+## Recording Notes
 
-- Do not index a folder with only 2 or 3 files.
-- Do not search for generic words like `test` first.
-- Do not start with implementation details.
-- Do not pitch it as full AI. Pitch it as practical local file search for developers.
+- Use folders with enough files to make the output meaningful.
+- Start with a concrete search like `database config`, not a generic word like `test`.
+- Show the preview and privacy audit before implementation details.
+- Keep the flow focused on the user problem: finding files across folders.
 
 ## Suggested GIF Length
 

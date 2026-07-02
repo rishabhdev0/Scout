@@ -129,7 +129,7 @@ scout recent               # recently modified indexed files
 scout history              # recent search history
 scout history --clear      # clear search history
 scout stats                # extension, folder, and size analytics
-scout suggest              # generated search ideas
+scout suggest              # suggested searches from the current index
 scout privacy              # show private-file protections
 scout security             # audit indexed secrets
 scout clean                # remove deleted files from index
@@ -231,7 +231,7 @@ scout "large files"
 scout privacy
 ```
 
-See [docs/demo-script.md](docs/demo-script.md) for a tight GitHub demo script.
+See [docs/demo-script.md](docs/demo-script.md) for a concise recording flow.
 
 ## Development
 

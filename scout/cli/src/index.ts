@@ -532,7 +532,7 @@ program
 
 program
   .command("suggest")
-  .description("Suggest useful searches from the current index")
+  .description("Suggest searches from the current index")
   .action(async () => {
     try {
       const response = await apiGet<SuggestResponse>("/suggest");
